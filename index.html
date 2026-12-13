@@ -31,13 +31,14 @@ textarea{resize:vertical;min-height:46px;line-height:1.45}
 <body>
 
 <style>
-header{background:var(--main);color:#fff;padding:18px 16px 22px}
+header{background:var(--main);color:#fff;padding:12px 16px 14px}
 header .in{max-width:560px;margin:0 auto}
-header h1{font-size:15px;margin:0 0 6px;font-weight:700;opacity:.9}
+header h1{font-size:13px;margin:0 0 4px;font-weight:700;opacity:.85;letter-spacing:.04em}
 .dnav{display:flex;align-items:center;gap:8px}
 .dnav button{background:rgba(255,255,255,.18);color:#fff;min-width:44px;padding:0 12px}
-#dlabel{flex:1;text-align:center;font-size:30px;font-weight:800;line-height:1.05}
-#today{font-size:14px}
+#dlabel{flex:1;text-align:center;font-size:21px;font-weight:700;line-height:1.2}
+.hrow{display:flex;justify-content:center;gap:8px;margin-top:8px}
+.hrow button{background:rgba(255,255,255,.18);color:#fff;font-size:14px;min-height:40px}
 </style>
 <header><div class="in">
   <h1>LIFE MEAL</h1>
@@ -46,7 +47,7 @@ header h1{font-size:15px;margin:0 0 6px;font-weight:700;opacity:.9}
     <div id="dlabel"></div>
     <button id="next" aria-label="次の日">›</button>
   </div>
-  <div style="text-align:center;margin-top:10px"><button id="today">今日に戻る</button></div>
+  <div class="hrow"><button id="histbtn">過去の記録</button><button id="today">今日に戻る</button></div>
 </div></header>
 
 <main>
@@ -151,6 +152,27 @@ details summary{font-weight:700;cursor:pointer;min-height:44px;display:flex;alig
 <p class="note" style="text-align:center;margin-top:18px">入力した内容は自動で保存されます（この端末の中だけ）</p>
 </main>
 
+<style>
+#hist{position:fixed;inset:0;background:var(--bg);z-index:10;display:none;flex-direction:column}
+#hist.open{display:flex}
+#hist .bar{background:var(--main);color:#fff;padding:12px 16px}
+#hist .bar .in{max-width:560px;margin:0 auto;display:flex;align-items:center;justify-content:space-between}
+#hist .bar h2{margin:0;font-size:17px}
+#hist .bar button{background:rgba(255,255,255,.18);color:#fff;font-size:14px;min-height:40px}
+#hlist{overflow-y:auto;flex:1;padding:0 16px 32px}
+.hd{background:var(--card);border-radius:16px;padding:14px 16px;margin:12px auto 0;max-width:560px;cursor:pointer}
+.hd .top{display:flex;justify-content:space-between;font-weight:700}
+.hd .top span:last-child{color:var(--main)}
+.hd dl{display:grid;grid-template-columns:3em minmax(0,1fr);gap:3px 8px;margin:8px 0 0;font-size:14px}
+.hd dt{color:var(--sub);font-weight:700}
+.hd dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#hmore{display:block;margin:14px auto 0}
+</style>
+<div id="hist" role="dialog" aria-label="過去の記録">
+  <div class="bar"><div class="in"><h2>過去の記録</h2><button id="hclose">閉じる</button></div></div>
+  <div id="hlist"></div>
+</div>
+
 <script>
 {
 const KEY='dietlog.v1';
@@ -162,6 +184,7 @@ const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}};
 
 const $=id=>document.getElementById(id);
 const key=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const parse=k=>{const[a,b,c]=k.split('-').map(Number);return new Date(a,b-1,c)};
 const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
 const md=d=>(d.getMonth()+1)+'/'+d.getDate()+'('+WD[d.getDay()]+')';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -177,7 +200,7 @@ function renderChips(){$('chips').innerHTML=db.btns.map((b,i)=>`<button data-i="
 function render(){
   const t=new Date();const isToday=key(cur)===key(new Date(t.getFullYear(),t.getMonth(),t.getDate()));
   $('dlabel').textContent=(isToday?'今日 ':'')+md(cur);
-  $('today').style.visibility=isToday?'hidden':'visible';
+  $('today').style.display=isToday?'none':'';
   const d=day();
   $('w').value=d.w??'';
   MEALS.forEach(([f])=>$('m-'+f).value=d[f]||'');
@@ -255,6 +278,23 @@ $('bkcopy').onclick=()=>{const t=JSON.stringify(db);copy(t,$('bkmsg'),null).then
 $('rsbtn').onclick=()=>{$('rsmsg').textContent='';try{const s=JSON.parse($('restore').value);if(!s||typeof s.days!=='object')throw 0;$('ask').style.display='block'}catch(e){$('rsmsg').textContent='データの形が正しくないようです。コピーしたものをそのまま貼り付けてください。'}};
 $('rsno').onclick=()=>{$('ask').style.display='none'};
 $('rsyes').onclick=()=>{const s=JSON.parse($('restore').value);db=Object.assign({days:{},goal:null,btns:['筋トレ','室内散歩'],range:30},s);save();$('ask').style.display='none';$('restore').value='';$('goal').value=db.goal??'';$('kcal').value=db.kcal??'';showTgt();$('btns').value=db.btns.join('、');renderChips();render();$('rsmsg').textContent='復元しました。'};
+
+let hn=30;
+function renderHist(){
+  const ks=Object.keys(db.days).filter(k=>/^\d{4}-\d{2}-\d{2}$/.test(k)).sort().reverse();
+  if(!ks.length){$('hlist').innerHTML='<p class="note" style="text-align:center;margin-top:24px">まだ記録がありません</p>';return}
+  $('hlist').innerHTML=ks.slice(0,hn).map(k=>{const r=db.days[k]||{};
+    const rows=MEALS.filter(([f])=>r[f]).map(([f,l])=>`<dt>${l}</dt><dd>${esc(r[f])}</dd>`).join('')+(r.ex?`<dt>運動</dt><dd>${esc(r.ex)}</dd>`:'');
+    const w=typeof r.w==='number'?r.w.toFixed(1)+'kg':'';
+    return `<div class="hd" role="button" tabindex="0" data-k="${k}"><div class="top"><span>${md(parse(k))}</span><span>${w}</span></div>${rows?`<dl>${rows}</dl>`:''}</div>`}).join('')
+    +(ks.length>hn?'<button id="hmore">もっと見る</button>':'');
+}
+const closeH=()=>{$('hist').classList.remove('open');document.body.style.overflow=''};
+$('histbtn').onclick=()=>{hn=30;renderHist();$('hist').classList.add('open');document.body.style.overflow='hidden';$('hlist').scrollTop=0};
+$('hclose').onclick=closeH;
+const openDay=d=>{cur=parse(d.dataset.k);closeH();render();window.scrollTo(0,0)};
+$('hlist').onclick=e=>{if(e.target.id==='hmore'){hn+=30;renderHist();return}const d=e.target.closest('.hd');if(d)openDay(d)};
+$('hlist').onkeydown=e=>{const d=e.target.closest('.hd');if(d&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openDay(d)}};
 
 renderChips();render();
 }
